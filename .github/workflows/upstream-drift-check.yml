@@ -1,0 +1,62 @@
+name: Upstream Drift Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  drift-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork repository (full history, read-only)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare origin/master against upstream zhuima/awesome-cloudflare
+        run: |
+          set -euo pipefail
+
+          UPSTREAM_URL="https://github.com/zhuima/awesome-cloudflare.git"
+          git fetch --no-tags origin +refs/heads/master:refs/remotes/origin/master
+          git fetch --no-tags "$UPSTREAM_URL" +refs/heads/master:refs/remotes/upstream/master
+
+          COUNTS=$(git rev-list --left-right --count origin/master...refs/remotes/upstream/master)
+          AHEAD=$(echo "$COUNTS" | awk '{print $1}')
+          BEHIND=$(echo "$COUNTS" | awk '{print $2}')
+
+          {
+            echo "## Upstream Drift Summary"
+            echo ""
+            echo "- **Fork**: \`origin/master\` (\`$(git rev-parse --short origin/master)\`)"
+            echo "- **Upstream**: \`zhuima/awesome-cloudflare:master\` (\`$(git rev-parse --short refs/remotes/upstream/master)\`)"
+            echo "- **Ahead of upstream**: **${AHEAD}** commit(s)"
+            echo "- **Behind upstream**: **${BEHIND}** commit(s)"
+            echo ""
+
+            if [ "$BEHIND" -gt 0 ]; then
+              echo "### Recent Upstream Commits Not Yet in Fork (up to 20)"
+              echo ""
+              echo '```text'
+              git log --oneline -n 20 origin/master..refs/remotes/upstream/master
+              echo '```'
+              echo ""
+            else
+              echo "Fork is up to date with upstream \`master\`."
+              echo ""
+            fi
+
+            if [ "$AHEAD" -gt 0 ]; then
+              echo "### Fork-Only Commits Ahead of Upstream (up to 15)"
+              echo ""
+              echo '```text'
+              git log --oneline -n 15 refs/remotes/upstream/master..origin/master
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          cat "$GITHUB_STEP_SUMMARY"
